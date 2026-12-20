@@ -28,12 +28,14 @@
 fitness-timer-pwa/
 ├── index.html              页面
 ├── css/app.css             样式（深色，大字）
+├── js/version.js           版本号和发布时间（由 tools/release.js 生成）
 ├── js/engine.js            计时引擎（纯逻辑，可单独测试）
 ├── js/profiles.js          多份配置的保存、导出和导入（纯逻辑，可单独测试）
 ├── js/voice.js             语音、提示音、屏幕常亮
 ├── js/app.js               界面和流程
 ├── manifest.webmanifest    主屏幕 App 信息（名字、图标、全屏）
 ├── service-worker.js       离线缓存
+├── tools/release.js        发布前运行，更新版本号和发布时间
 ├── icons/                  图标（含 iPhone 用的 180×180）
 ├── tests/engine.test.js    引擎自测：node tests/engine.test.js
 └── tests/profiles.test.js  配置管理自测：node tests/profiles.test.js
@@ -150,7 +152,7 @@ npx http-server -S -C 192.168.1.20+1.pem -K 192.168.1.20+1-key.pem -p 8443
   - 如果没有显示，请到 设置 → 显示与亮度 → 自动锁定，训练期间改成“永不”
   - 默认开启“离开页面时自动暂停”，万一锁屏，回来点一下继续就行；关掉它的话，回来时会直接跳到“现在本该进行到的位置”
 - **数据保存在本机。** 设置和配置存在手机本地。主屏幕上的网页 App 和 Safari 是分开计算使用的，正常使用不会被清掉；但如果在“设置 → Safari → 高级 → 网站数据”里清除，或删除主屏幕图标，设置、配置和离线缓存会一起没了，需要重新联网安装一次。重要的配置建议导出一份文件备份。
-- **更新版本：** 改了代码后，把 `service-worker.js` 里的 `VERSION` 加 1（现在是 `v4`，`js/app.js` 里的 `APP_VERSION` 也一起改），新增文件时也加进它的 `FILES` 列表，重新上传。手机联网打开 App 时会直接取最新文件，新版本接管后页面会自动刷新一次；设置页底部会显示当前版本号。
+- **更新版本：** 改了代码后，在工程目录运行 `node tools/release.js`，它会把版本号加 1、记下发布时间，并同时更新 `js/version.js` 和 `service-worker.js`；新增文件时把它加进 `service-worker.js` 的 `FILES` 列表，然后重新上传。设置页底部会显示“版本 vN · 发布时间”（埃德蒙顿时间）。手机联网打开 App 时会直接取最新文件，新版本接管后页面会自动刷新一次。
 - **托管地址建议保留。** 已安装的 App 不依赖它，但以后更新、重装都要用到。
 
 ## 7. 在 Mac 上继续开发

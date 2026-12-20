@@ -68,3 +68,13 @@ for (const [t, msg] of bads) {
 assert.strictEqual(P.safeFileName('a/b:c?'), 'abc.json');
 console.log(P.summary(s.get(a.id).config));
 console.log('ALL PROFILE TESTS PASSED');
+
+// 版本号：js/version.js 和 service-worker.js 必须一致
+{
+  const fs = require('fs');
+  const ver = fs.readFileSync(path.join(__dirname, '..', 'js', 'version.js'), 'utf8').match(/version: '(v\d+)'/)[1];
+  const sw = fs.readFileSync(path.join(__dirname, '..', 'service-worker.js'), 'utf8').match(/const VERSION = '(v\d+)'/)[1];
+  assert.strictEqual(ver, sw, 'js/version.js 和 service-worker.js 的版本号不一致');
+  assert.ok(fs.readFileSync(path.join(__dirname, '..', 'service-worker.js'), 'utf8').includes("'./js/version.js'"));
+  console.log('VERSION OK', ver);
+}

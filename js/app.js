@@ -5,7 +5,7 @@
   var E = self.TimerEngine;
   var Voice = self.Voice;
   var WakeLock = self.WakeLock;
-  var APP_VERSION = 'v4';
+  var BUILD = self.APP_BUILD || { version: '?', builtAt: '' };
   var STORE_KEY = 'fitness-timer.settings.v1';
   var RING_LEN = 2 * Math.PI * 90;
 
@@ -125,6 +125,7 @@
     initProfiles();
     renderTotal();
     renderEnvHint();
+    renderBuildInfo();
   }
 
   /* ---------- 多份配置 ---------- */
@@ -329,6 +330,26 @@
       (p.config.exerciseCount * p.config.rounds) + ' 个动作';
   }
 
+  /** 发布时间按埃德蒙顿时间显示，例如 2026-12-19 22:15 */
+  function fmtBuildTime(iso) {
+    if (!iso) return '';
+    var d = new Date(iso);
+    if (isNaN(d)) return '';
+    try {
+      var parts = {};
+      new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Edmonton', year: 'numeric', month: '2-digit', day: '2-digit',
+        hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(d).forEach(function (p) { parts[p.type] = p.value; });
+      return parts.year + '-' + parts.month + '-' + parts.day + ' ' + parts.hour + ':' + parts.minute;
+    } catch (e) {
+      return d.toISOString().slice(0, 16).replace('T', ' ') + ' UTC';
+    }
+  }
+
+  function renderBuildInfo() {
+    var t = fmtBuildTime(BUILD.builtAt);
+    $('build-info').textContent = '版本 ' + BUILD.version + (t ? ' · ' + t + ' 发布' : '');
+  }
+
   function renderEnvHint() {
     var parts = [];
     if (!Voice.supported()) parts.push('这个浏览器不支持语音，只有提示音');
@@ -336,7 +357,6 @@
     if (!WakeLock.supported()) parts.push('不支持自动常亮，请把“自动锁定”调长');
     var standalone = window.navigator.standalone || (window.matchMedia && matchMedia('(display-mode: standalone)').matches);
     if (!standalone && /iPhone|iPad/.test(navigator.userAgent)) parts.push('用 Safari 分享 → 添加到主屏幕后可离线使用');
-    parts.push('版本 ' + APP_VERSION);
     $('env-hint').textContent = parts.join(' · ');
   }
 
@@ -544,6 +564,7 @@
   // 供测试和调试使用
   self.App = {
     renderWakeState: renderWakeState,
+    fmtBuildTime: fmtBuildTime,
     debug: function () {
       var st = workout ? workout.state(performance.now()) : null;
       return {
