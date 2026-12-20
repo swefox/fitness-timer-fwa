@@ -1,0 +1,536 @@
+/* 界面与流程控制 */
+(function () {
+  'use strict';
+
+  var E = self.TimerEngine;
+  var Voice = self.Voice;
+  var WakeLock = self.WakeLock;
+  var STORE_KEY = 'fitness-timer.settings.v1';
+  var RING_LEN = 2 * Math.PI * 90;
+
+  var $ = function (id) { return document.getElementById(id); };
+
+  var P = self.Profiles;
+  var settings = loadSettings();
+  var store = new P.Store(safeStorage());
+  var plan = null;
+  var workout = null;
+  var cues = new E.CueTracker();
+  var timerId = null;
+  var rafId = null;
+  var autoPaused = false;
+
+  /* ---------- 设置的读取与保存 ---------- */
+  // 某些隐私模式下 localStorage 不可用，退回到只在本次打开期间有效的内存存储
+  function safeStorage() {
+    try {
+      localStorage.setItem('fitness-timer.probe', '1');
+      localStorage.removeItem('fitness-timer.probe');
+      return localStorage;
+    } catch (e) {
+      var mem = {};
+      return {
+        getItem: function (k) { return Object.prototype.hasOwnProperty.call(mem, k) ? mem[k] : null; },
+        setItem: function (k, v) { mem[k] = String(v); },
+        removeItem: function (k) { delete mem[k]; }
+      };
+    }
+  }
+
+  function loadSettings() {
+    var s = {};
+    try { s = JSON.parse(localStorage.getItem(STORE_KEY) || '{}') || {}; } catch (e) { s = {}; }
+    var cfg = E.normalizeConfig(Object.assign({}, E.DEFAULTS, s));
+    cfg.speech = s.speech !== false;
+    cfg.beep = s.beep !== false;
+    cfg.autoPause = s.autoPause !== false;
+    return cfg;
+  }
+
+  function saveSettings() {
+    try { localStorage.setItem(STORE_KEY, JSON.stringify(settings)); } catch (e) { /* 存储不可用时忽略 */ }
+  }
+
+  function readNames() {
+    return $('opt-names').value.split('\n').map(function (s) { return s.trim(); });
+  }
+
+  /** 把 settings 写回表单（加载配置后用） */
+  function fillForm() {
+    Array.prototype.forEach.call(document.querySelectorAll('.row[data-key]'), function (row) {
+      row.querySelector('input').value = settings[row.dataset.key];
+    });
+    $('opt-names').value = (settings.names || []).join('\n').replace(/\n+$/, '');
+    renderTotal();
+    renderProfileBar();
+  }
+
+  /* ---------- 设置页 ---------- */
+  function initSetup() {
+    var rows = document.querySelectorAll('.row[data-key]');
+    Array.prototype.forEach.call(rows, function (row) {
+      var key = row.dataset.key;
+      var step = +row.dataset.step, min = +row.dataset.min, max = +row.dataset.max;
+      var input = row.querySelector('input');
+      input.value = settings[key];
+      input.min = min; input.max = max;
+
+      function set(v) {
+        v = Math.min(max, Math.max(min, isNaN(v) ? settings[key] : v));
+        settings[key] = v;
+        input.value = v;
+        saveSettings();
+        renderTotal();
+        renderProfileBar();
+      }
+      row.querySelector('.minus').addEventListener('click', function () {
+        var cur = settings[key];
+        // 按步长对齐，例如 32 → 30
+        var next = cur % step === 0 ? cur - step : cur - (cur % step);
+        set(next);
+      });
+      row.querySelector('.plus').addEventListener('click', function () {
+        var cur = settings[key];
+        set(cur - (cur % step) + step);
+      });
+      input.addEventListener('change', function () { set(parseInt(input.value, 10)); });
+      input.addEventListener('focus', function () { input.select(); });
+    });
+
+    $('opt-speech').checked = settings.speech;
+    $('opt-beep').checked = settings.beep;
+    $('opt-autopause').checked = settings.autoPause;
+    $('opt-names').value = (settings.names || []).join('\n').replace(/\n+$/, '');
+
+    $('opt-speech').addEventListener('change', function (e) { settings.speech = e.target.checked; saveSettings(); });
+    $('opt-beep').addEventListener('change', function (e) { settings.beep = e.target.checked; saveSettings(); });
+    $('opt-autopause').addEventListener('change', function (e) { settings.autoPause = e.target.checked; saveSettings(); });
+    $('opt-names').addEventListener('input', function () { settings.names = readNames(); saveSettings(); renderProfileBar(); });
+
+    $('btn-test-voice').addEventListener('click', function () {
+      Voice.unlock();
+      Voice.speechEnabled = true;
+      Voice.beepEnabled = settings.beep;
+      Voice.beep('go');
+      Voice.speak('第1个动作，开始。三，二，一');
+      Voice.speechEnabled = settings.speech;
+      renderEnvHint();
+    });
+
+    $('btn-start').addEventListener('click', startWorkout);
+    initProfiles();
+    renderTotal();
+    renderEnvHint();
+  }
+
+  /* ---------- 多份配置 ---------- */
+  var toastTimer = null;
+  function toast(msg) {
+    var el = $('toast');
+    el.textContent = msg;
+    el.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { el.classList.remove('show'); }, 2600);
+  }
+
+  function isDirty() {
+    var a = store.active();
+    return !!a && !P.sameConfig(a.config, settings);
+  }
+
+  function renderProfileBar() {
+    var a = store.active();
+    var el = $('profile-name');
+    el.textContent = a ? a.name : '未保存';
+    el.classList.toggle('dirty', isDirty());
+    $('btn-save').textContent = a && isDirty() ? '保存修改' : '保存';
+  }
+
+  function defaultName() {
+    return settings.workSec + '秒 × ' + settings.exerciseCount + '个';
+  }
+
+  function askName(title, current) {
+    var v = window.prompt(title, current);
+    if (v === null) return null; // 取消
+    v = P.cleanName(v, '');
+    if (!v) { toast('名字不能为空'); return null; }
+    return v;
+  }
+
+  function saveAs() {
+    var name = askName('给这份配置起个名字', defaultName());
+    if (!name) return;
+    var p = store.create(name, settings);
+    renderProfileBar();
+    renderProfileList();
+    toast('已保存为「' + p.name + '」');
+  }
+
+  function saveCurrent() {
+    var a = store.active();
+    if (!a) { saveAs(); return; }
+    store.update(a.id, settings);
+    renderProfileBar();
+    renderProfileList();
+    toast('已保存到「' + a.name + '」');
+  }
+
+  function loadProfile(id) {
+    var p = store.get(id);
+    if (!p) return;
+    if (isDirty() && !window.confirm('「' + store.active().name + '」的修改还没保存，加载后这些修改会丢掉。继续？')) return;
+    var c = P.pickConfig(p.config);
+    Object.keys(c).forEach(function (k) { settings[k] = c[k]; });
+    saveSettings();
+    store.setActive(id);
+    fillForm();
+    renderProfileList();
+    closeSheet();
+    toast('已加载「' + p.name + '」');
+  }
+
+  function renameProfile(id) {
+    var p = store.get(id);
+    if (!p) return;
+    var name = askName('新名字', p.name);
+    if (!name || name === p.name) return;
+    var r = store.rename(id, name);
+    renderProfileBar();
+    renderProfileList();
+    toast(r.name === name ? '已改名为「' + r.name + '」' : '名字重复，已改为「' + r.name + '」');
+  }
+
+  function deleteProfile(id) {
+    var p = store.get(id);
+    if (!p || !window.confirm('删除「' + p.name + '」？删除后不能恢复，除非你导出过文件。')) return;
+    store.remove(id);
+    renderProfileBar();
+    renderProfileList();
+    toast('已删除「' + p.name + '」');
+  }
+
+  /* 导出：iOS 上弹出分享面板，可选“存储到文件”；不支持时退回到下载 */
+  function downloadText(filename, text) {
+    var url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+    var a = document.createElement('a');
+    a.href = url; a.download = filename;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 10000);
+    toast('已导出 ' + filename);
+  }
+
+  function exportFile(filename, text) {
+    var file = null;
+    try { file = new File([text], filename, { type: 'application/json' }); } catch (e) { file = null; }
+    if (file && navigator.canShare && navigator.share && navigator.canShare({ files: [file] })) {
+      // 必须在点击里直接调用，iOS 才会弹出分享面板
+      navigator.share({ files: [file] }).then(function () {
+        toast('已导出 ' + filename);
+      }).catch(function (err) {
+        if (err && err.name === 'AbortError') return; // 用户取消
+        downloadText(filename, text);
+      });
+      return;
+    }
+    downloadText(filename, text);
+  }
+
+  function exportOne(id) {
+    var p = store.get(id);
+    if (p) exportFile(P.safeFileName('健身计时-' + p.name), P.exportText([p]));
+  }
+
+  function exportAll() {
+    var list = store.list();
+    if (!list.length) { toast('还没有可导出的配置'); return; }
+    exportFile(P.safeFileName('健身计时-全部配置'), P.exportText(list));
+  }
+
+  function importFromFile(file) {
+    if (!file) return;
+    var reader = new FileReader();
+    reader.onload = function () {
+      var items;
+      try {
+        items = P.parseImport(String(reader.result || ''), file.name.replace(/\.[^.]*$/, ''));
+      } catch (e) {
+        window.alert('导入失败：' + (e && e.message ? e.message : '文件格式不对'));
+        return;
+      }
+      var added = store.addImported(items);
+      renderProfileList();
+      toast(added.length === 1 ? '已导入「' + added[0].name + '」，点“加载”即可使用' : '已导入 ' + added.length + ' 份配置');
+    };
+    reader.onerror = function () { window.alert('导入失败：读不到这个文件'); };
+    reader.readAsText(file);
+  }
+
+  function renderProfileList() {
+    var ul = $('profile-list');
+    var list = store.list();
+    var activeId = store.data.activeId;
+    ul.innerHTML = '';
+    $('profile-empty').hidden = list.length > 0;
+    list.forEach(function (p) {
+      var li = document.createElement('li');
+      li.className = 'profile-item' + (p.id === activeId ? ' active' : '');
+      var name = document.createElement('div');
+      name.className = 'p-name';
+      name.textContent = (p.id === activeId ? '✓ ' : '') + p.name;
+      var sum = document.createElement('div');
+      sum.className = 'p-sum';
+      sum.textContent = P.summary(p.config);
+      var btns = document.createElement('div');
+      btns.className = 'p-btns';
+      [['加载', loadProfile, ''], ['重命名', renameProfile, ''], ['导出', exportOne, ''], ['删除', deleteProfile, ' danger']]
+        .forEach(function (b) {
+          var btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'chip' + b[2];
+          btn.textContent = b[0];
+          btn.dataset.action = b[0];
+          btn.addEventListener('click', function () { b[1](p.id); });
+          btns.appendChild(btn);
+        });
+      li.appendChild(name); li.appendChild(sum); li.appendChild(btns);
+      ul.appendChild(li);
+    });
+  }
+
+  function openSheet() { renderProfileList(); $('sheet-profiles').hidden = false; }
+  function closeSheet() { $('sheet-profiles').hidden = true; }
+
+  function initProfiles() {
+    $('btn-profiles').addEventListener('click', openSheet);
+    $('btn-sheet-close').addEventListener('click', closeSheet);
+    $('sheet-profiles').addEventListener('click', function (e) { if (e.target === $('sheet-profiles')) closeSheet(); });
+    $('btn-save').addEventListener('click', saveCurrent);
+    $('btn-save-as').addEventListener('click', saveAs);
+    $('btn-export-all').addEventListener('click', exportAll);
+    $('btn-import').addEventListener('click', function () { $('file-import').value = ''; $('file-import').click(); });
+    $('file-import').addEventListener('change', function (e) { importFromFile(e.target.files && e.target.files[0]); });
+    renderProfileBar();
+  }
+
+  function fmtClock(ms) {
+    var s = Math.round(ms / 1000);
+    var m = Math.floor(s / 60), r = s % 60;
+    return m + ':' + (r < 10 ? '0' : '') + r;
+  }
+
+  function renderTotal() {
+    var p = E.buildPlan(settings);
+    $('total-preview').textContent = '总时长 ' + fmtClock(p.totalMs) + ' · 共 ' +
+      (p.config.exerciseCount * p.config.rounds) + ' 个动作';
+  }
+
+  function renderEnvHint() {
+    var parts = [];
+    if (!Voice.supported()) parts.push('这个浏览器不支持语音，只有提示音');
+    else parts.push('语音：' + Voice.voiceName());
+    if (!WakeLock.supported()) parts.push('不支持自动常亮，请把“自动锁定”调长');
+    var standalone = window.navigator.standalone || (window.matchMedia && matchMedia('(display-mode: standalone)').matches);
+    if (!standalone && /iPhone|iPad/.test(navigator.userAgent)) parts.push('用 Safari 分享 → 添加到主屏幕后可离线使用');
+    $('env-hint').textContent = parts.join(' · ');
+  }
+
+  /* ---------- 训练流程 ---------- */
+  function show(id) {
+    Array.prototype.forEach.call(document.querySelectorAll('.screen'), function (s) {
+      s.classList.toggle('active', s.id === id);
+    });
+  }
+
+  function startWorkout() {
+    settings.names = readNames();
+    saveSettings();
+    Voice.speechEnabled = settings.speech;
+    Voice.beepEnabled = settings.beep;
+    Voice.unlock(); // 必须在点击里同步执行，iOS 才允许后面发声
+
+    plan = E.buildPlan(settings);
+    workout = new E.Workout(plan);
+    cues.reset();
+    autoPaused = false;
+    workout.start(performance.now());
+    show('screen-run');
+    WakeLock.request().then(renderWakeState);
+    tick(); // 同步执行一次，第一句提示在点击里发出
+    loop();
+  }
+
+  function loop() {
+    clearInterval(timerId);
+    cancelAnimationFrame(rafId);
+    // setInterval 负责提示的准时；requestAnimationFrame 负责画面顺滑
+    timerId = setInterval(tick, 200);
+    var frame = function () { render(); rafId = requestAnimationFrame(frame); };
+    rafId = requestAnimationFrame(frame);
+  }
+
+  function stopLoop() {
+    clearInterval(timerId); timerId = null;
+    cancelAnimationFrame(rafId); rafId = null;
+  }
+
+  function tick() {
+    if (!workout) return;
+    var st = workout.state(performance.now());
+    var list = cues.update(st);
+    list.forEach(playCue);
+    if (st.status === 'done') finish();
+    render(st);
+  }
+
+  function playCue(cue) {
+    var text = E.cueText(cue, plan);
+    if (cue.kind === 'count') Voice.beep('tick');
+    else if (cue.kind === 'segment') Voice.beep(cue.segment.type === 'work' ? 'go' : 'rest');
+    else if (cue.kind === 'done') Voice.beep('end');
+    Voice.speak(text);
+  }
+
+  function togglePause() {
+    if (!workout) return;
+    var now = performance.now();
+    if (workout.status === 'running') {
+      workout.pause(now);
+      Voice.stopSpeaking();
+    } else if (workout.status === 'paused') {
+      Voice.unlock();
+      workout.resume(now);
+      autoPaused = false;
+      WakeLock.request().then(renderWakeState);
+      // 继续时重念当前这一段
+      cues.lastIndex = -1;
+      tick();
+    }
+    render();
+  }
+
+  function seek(dir) {
+    if (!workout || workout.status === 'done') return;
+    var now = performance.now();
+    if (dir > 0) workout.skip(now); else workout.back(now);
+    cues.lastIndex = -1; // 跳转后念新的一段
+    if (workout.status === 'running') tick(); else render();
+  }
+
+  function stopWorkout() {
+    if (!workout) return;
+    var wasRunning = workout.status === 'running';
+    if (wasRunning) workout.pause(performance.now());
+    if (!window.confirm('结束这次训练？')) {
+      if (wasRunning) { workout.resume(performance.now()); }
+      return;
+    }
+    stopLoop();
+    Voice.stopSpeaking();
+    WakeLock.release();
+    workout.stop();
+    workout = null;
+    show('screen-setup');
+  }
+
+  function finish() {
+    stopLoop();
+    WakeLock.release();
+    var cfg = plan.config;
+    $('done-summary').textContent = '用时 ' + fmtClock(plan.totalMs) + ' · ' + cfg.rounds + ' 轮 × ' +
+      cfg.exerciseCount + ' 个动作';
+    show('screen-done');
+  }
+
+  var PHASE = { prep: '准备', work: '动作', rest: '休息', roundRest: '轮间休息' };
+
+  function render(st) {
+    if (!workout) return;
+    st = st || workout.state(performance.now());
+    if (!st.segment) return;
+    var seg = st.segment;
+    var cfg = plan.config;
+    document.body.dataset.phase = seg.type;
+    document.body.classList.toggle('is-paused', st.status === 'paused');
+
+    $('phase-pill').textContent = PHASE[seg.type];
+    $('big-seconds').textContent = st.remainingSec;
+    var frac = seg.duration > 0 ? st.remainingMs / (seg.duration * 1000) : 0;
+    $('ring-fg').style.strokeDashoffset = String(RING_LEN * (1 - frac));
+
+    var round = seg.round || 1;
+    $('round-info').textContent = cfg.rounds > 1 ? '第 ' + round + ' / ' + cfg.rounds + ' 轮' : '';
+
+    if (seg.type === 'work') {
+      $('ex-title').textContent = '第 ' + seg.exercise + ' / ' + cfg.exerciseCount + ' 个动作' + (seg.name ? ' · ' + seg.name : '');
+      var nxt = plan.segments[seg.index + 1];
+      while (nxt && nxt.type !== 'work') nxt = plan.segments[nxt.index + 1];
+      $('ex-next').textContent = nxt ? '下一个：第 ' + nxt.exercise + ' 个' + (nxt.name ? ' · ' + nxt.name : '') : '最后一个，坚持住';
+    } else {
+      $('ex-title').textContent = seg.type === 'prep' ? '准备开始' : (seg.type === 'roundRest' ? '第 ' + seg.round + ' 轮完成' : '休息一下');
+      $('ex-next').textContent = seg.next ? '下一个：第 ' + seg.next.exercise + ' 个动作' + (seg.next.name ? ' · ' + seg.next.name : '') : '';
+    }
+
+    $('overall-fill').style.width = (100 * st.elapsedMs / st.totalMs).toFixed(2) + '%';
+    $('overall-left').textContent = '剩余 ' + fmtClock(st.totalMs - st.elapsedMs);
+    $('btn-pause').textContent = st.status === 'paused' ? '继续' : '暂停';
+  }
+
+  function renderWakeState() {
+    var el = $('wake-state');
+    if (!el) return;
+    if (WakeLock.active()) el.textContent = '屏幕常亮中';
+    else if (!WakeLock.supported()) el.textContent = '请关闭自动锁定';
+    else el.textContent = '';
+  }
+
+  /* ---------- 前后台切换 ---------- */
+  document.addEventListener('visibilitychange', function () {
+    if (!workout) return;
+    if (document.hidden) {
+      if (settings.autoPause && workout.status === 'running') {
+        workout.pause(performance.now());
+        autoPaused = true;
+        Voice.stopSpeaking();
+      }
+    } else {
+      if (WakeLock.wanted && workout.status === 'running') WakeLock.request().then(renderWakeState);
+      if (workout.status === 'running') tick();
+      render();
+    }
+  });
+
+  /* ---------- 事件绑定 ---------- */
+  $('ring').addEventListener('click', togglePause);
+  $('btn-pause').addEventListener('click', togglePause);
+  $('btn-skip').addEventListener('click', function () { seek(1); });
+  $('btn-back').addEventListener('click', function () { seek(-1); });
+  $('btn-stop').addEventListener('click', stopWorkout);
+  $('btn-again').addEventListener('click', startWorkout);
+  $('btn-home').addEventListener('click', function () { workout = null; show('screen-setup'); });
+
+  initSetup();
+
+  /* ---------- 离线缓存 ---------- */
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
+    window.addEventListener('load', function () {
+      navigator.serviceWorker.register('service-worker.js').catch(function () { /* 不支持时照常运行，只是不能离线 */ });
+    });
+  }
+
+  // 供测试和调试使用
+  self.App = {
+    renderWakeState: renderWakeState,
+    debug: function () {
+      var st = workout ? workout.state(performance.now()) : null;
+      return {
+        screen: (document.querySelector('.screen.active') || {}).id,
+        status: workout ? workout.status : 'none',
+        segType: st && st.segment ? st.segment.type : null,
+        segIndex: st && st.segment ? st.segment.index : null,
+        remainingSec: st ? st.remainingSec : null,
+        lastSpoken: Voice.lastSpoken
+      };
+    }
+  };
+})();
