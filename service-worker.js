@@ -1,6 +1,6 @@
 /* 离线缓存：首次打开时把全部文件存到本机，之后优先从缓存读取，不联网也能用。
  * 改了任何文件后，把 VERSION 加 1，手机联网打开一次就会换成新版本。 */
-const VERSION = 'v2';
+const VERSION = 'v3';
 const CACHE = 'fitness-timer-' + VERSION;
 const FILES = [
   './',

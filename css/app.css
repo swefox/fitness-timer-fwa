@@ -73,6 +73,7 @@ button { font: inherit; color: inherit; cursor: pointer; touch-action: manipulat
   padding: 14px 0; border-bottom: 1px solid var(--line); font-size: 18px;
 }
 .toggle input { display: none; }
+.toggle span { display: flex; flex-direction: column; }
 .toggle i {
   width: 52px; height: 32px; border-radius: 16px; background: #3a3f4b; position: relative; transition: background .2s;
 }

@@ -44,6 +44,7 @@
     cfg.speech = s.speech !== false;
     cfg.beep = s.beep !== false;
     cfg.autoPause = s.autoPause !== false;
+    cfg.tick = s.tick !== false;
     return cfg;
   }
 
@@ -100,11 +101,13 @@
     $('opt-speech').checked = settings.speech;
     $('opt-beep').checked = settings.beep;
     $('opt-autopause').checked = settings.autoPause;
+    $('opt-tick').checked = settings.tick;
     $('opt-names').value = (settings.names || []).join('\n').replace(/\n+$/, '');
 
     $('opt-speech').addEventListener('change', function (e) { settings.speech = e.target.checked; saveSettings(); });
     $('opt-beep').addEventListener('change', function (e) { settings.beep = e.target.checked; saveSettings(); });
     $('opt-autopause').addEventListener('change', function (e) { settings.autoPause = e.target.checked; saveSettings(); });
+    $('opt-tick').addEventListener('change', function (e) { settings.tick = e.target.checked; saveSettings(); });
     $('opt-names').addEventListener('input', function () { settings.names = readNames(); saveSettings(); renderProfileBar(); });
 
     $('btn-test-voice').addEventListener('click', function () {
@@ -112,7 +115,7 @@
       Voice.speechEnabled = true;
       Voice.beepEnabled = settings.beep;
       Voice.beep('go');
-      Voice.speak('第1个动作，开始。三，二，一');
+      Voice.speak('第1个动作，开始。五，四，三，二，一');
       Voice.speechEnabled = settings.speech;
       renderEnvHint();
     });
@@ -384,11 +387,20 @@
   }
 
   function playCue(cue) {
-    var text = E.cueText(cue, plan);
-    if (cue.kind === 'count') Voice.beep('tick');
-    else if (cue.kind === 'segment') Voice.beep(cue.segment.type === 'work' ? 'go' : 'rest');
-    else if (cue.kind === 'done') Voice.beep('end');
-    Voice.speak(text);
+    var speech = Voice.speechEnabled && Voice.supported();
+    if (cue.kind === 'tick') {
+      // 每秒轻滴声：正在念提示时跳过，不和语音抢
+      if (settings.tick && !Voice.isSpeaking()) Voice.beep('soft');
+      return;
+    }
+    // 有语音时只念不响，免得滴声和语音叠在一起；关了语音才用提示音代替
+    if (!speech) {
+      if (cue.kind === 'count') Voice.beep('tick');
+      else if (cue.kind === 'segment') Voice.beep(cue.segment.type === 'work' ? 'go' : 'rest');
+      else if (cue.kind === 'done') Voice.beep('end');
+      return;
+    }
+    Voice.speak(E.cueText(cue, plan));
   }
 
   function togglePause() {

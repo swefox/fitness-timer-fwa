@@ -66,6 +66,11 @@
       } catch (e) { /* 忽略 */ }
     },
 
+    /** 正在念的时候不打滴声，免得两个声音叠在一起 */
+    isSpeaking: function () {
+      try { return !!(synth && this.speechEnabled && (synth.speaking || synth.pending)); } catch (e) { return false; }
+    },
+
     stopSpeaking: function () {
       if (synth) { try { synth.cancel(); } catch (e) { /* 忽略 */ } }
     },
@@ -75,7 +80,9 @@
       if (!this.beepEnabled || !audioCtx) return;
       try {
         var t0 = audioCtx.currentTime;
-        var tones = kind === 'go' ? [[880, 0, 0.45]]
+        var vol = kind === 'soft' ? 0.12 : 0.5;
+        var tones = kind === 'soft' ? [[1000, 0, 0.07]]
+          : kind === 'go' ? [[880, 0, 0.45]]
           : kind === 'end' ? [[660, 0, 0.2], [990, 0.25, 0.45]]
           : kind === 'rest' ? [[520, 0, 0.3]]
           : [[740, 0, 0.12]];
@@ -84,7 +91,7 @@
           o.type = 'sine';
           o.frequency.value = t[0];
           g.gain.setValueAtTime(0.0001, t0 + t[1]);
-          g.gain.exponentialRampToValueAtTime(0.5, t0 + t[1] + 0.02);
+          g.gain.exponentialRampToValueAtTime(vol, t0 + t[1] + 0.01);
           g.gain.exponentialRampToValueAtTime(0.0001, t0 + t[2]);
           o.connect(g); g.connect(audioCtx.destination);
           o.start(t0 + t[1]); o.stop(t0 + t[2] + 0.05);

@@ -17,14 +17,14 @@ assert.deepStrictEqual([c.workSec,c.exerciseCount,c.rounds],[30,1,20]);
 
 // 模拟运行，每 100ms 采样一次
 function simulate(plan, opts={}) {
-  const w = new E.Workout(plan), t = new E.CueTracker(); const log=[];
+  const w = new E.Workout(plan), t = new E.CueTracker(); const log=[]; const ticks=[];
   let now = 1000; w.start(now);
   for (let i=0;i<10000;i++) {
     if (opts.pauseAt && now===1000+opts.pauseAt) { w.pause(now); }
     if (opts.pauseAt && now===1000+opts.pauseAt+opts.pauseFor) { w.resume(now); }
     const st = w.state(now);
-    for (const cue of t.update(st)) log.push([now-1000, E.cueText(cue, plan)]);
-    if (st.status==='done') return {log, end: now-1000, w};
+    for (const cue of t.update(st)) { if (cue.kind === 'tick') ticks.push([now-1000, cue.n]); else log.push([now-1000, E.cueText(cue, plan)]); }
+    if (st.status==='done') return {log, ticks, end: now-1000, w};
     now += 100;
   }
   throw new Error('never finished');
@@ -44,7 +44,23 @@ assert.strictEqual(r.end, 17000 + 5000);
 // 还剩10秒 / 一半
 p = E.buildPlan({prepSec:0, workSec:60, exerciseCount:1, rounds:1});
 r = simulate(p);
-assert.deepStrictEqual(r.log.map(x=>x[1]), ['第1个动作，开始','已过一半','还剩10秒','三','二','一','训练完成，辛苦了']);
+assert.deepStrictEqual(r.log.map(x=>x[1]), ['第1个动作，开始','已过一半','还剩10秒','五','四','三','二','一','训练完成，辛苦了']);
+// 动作中每秒一声滴，语音倒数、还剩10秒、一半那几秒不滴
+assert.strictEqual(r.ticks.length, 59 - 5 - 2);
+assert.ok(!r.ticks.some(x => x[1] <= 5 || x[1] === 10 || x[1] === 30));
+assert.deepStrictEqual(r.log.slice(3, 8).map(x=>x[0]), [55000, 56000, 57000, 58000, 59000]);
+// 用户的例子：动作 30 秒、休息 10 秒
+p = E.buildPlan({prepSec:0, workSec:30, exerciseCount:3, restSec:10, names:['深蹲','俯卧撑','']});
+r = simulate(p);
+console.log(r.log.map(x=>x.join(' ')).join(' | '));
+assert.deepStrictEqual(r.log.map(x=>x[1]).filter(t => t.includes('动作')), ['第1个动作，深蹲，开始','休息10秒，下一个，第2个动作，俯卧撑','第2个动作，俯卧撑，开始','休息10秒，下一个，第3个动作','第3个动作，开始']);
+assert.strictEqual(r.ticks.length, 3 * (29 - 5 - 1));
+// 休息只在最后 3 秒倒数，不滴
+const restCounts = r.log.filter(x => x[0] >= 30000 && x[0] < 40000).map(x => x[1]);
+assert.deepStrictEqual(restCounts, ['休息10秒，下一个，第2个动作，俯卧撑','三','二','一']);
+assert.ok(!r.ticks.some(x => x[0] >= 30000 && x[0] < 40000));
+// 默认休息 10 秒
+assert.strictEqual(E.normalizeConfig({}).restSec, 10);
 // 多轮播报
 p = E.buildPlan({prepSec:0, workSec:4, exerciseCount:1, restSec:0, rounds:2, roundRestSec:5});
 r = simulate(p);

@@ -187,13 +187,18 @@
       var prev = this.lastSec;
       this.lastSec = sec;
       // 只在倒计时刚跨过某一秒时提示，避免重复
-      // 很短的段（3 秒及以下）不倒数，免得盖住开头那句提示
-      if (seg.duration > 3 && sec <= 3 && sec >= 1 && prev > sec) {
+      if (!(prev > sec) || sec < 1) return cues;
+      // 动作最后 5 秒语音倒数；休息、准备最后 3 秒倒数。段太短时不倒数，免得盖住开头那句提示
+      var countFrom = seg.type === 'work' && seg.duration > 5 ? 5 : 3;
+      if (seg.duration > countFrom && sec <= countFrom) {
         cues.push({ kind: 'count', n: sec });
-      } else if (seg.type === 'work' && seg.duration >= 20 && sec === 10 && prev > 10) {
+      } else if (seg.type === 'work' && seg.duration >= 20 && sec === 10) {
         cues.push({ kind: 'tenLeft' });
-      } else if (seg.type === 'work' && seg.duration >= 60 && sec === Math.ceil(seg.duration / 2) && prev > sec) {
+      } else if (seg.type === 'work' && seg.duration >= 60 && sec === Math.ceil(seg.duration / 2)) {
         cues.push({ kind: 'half' });
+      } else if (seg.type === 'work') {
+        // 动作进行中每秒一声轻滴声
+        cues.push({ kind: 'tick', n: sec });
       }
     }
     return cues;
@@ -230,6 +235,7 @@
         return '';
       }
       case 'count': return CN_DIGITS[cue.n] || String(cue.n);
+      case 'tick': return '';
       case 'tenLeft': return '还剩10秒';
       case 'half': return '已过一半';
       case 'done': return '训练完成，辛苦了';
