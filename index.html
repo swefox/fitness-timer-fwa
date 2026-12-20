@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
   <title>健身计时</title>
-  <meta name="description" content="离线运行的健身间歇计时器，带中文语音提示">
+  <meta name="description" content="离线运行的健身间歇计时器，带中英文语音提示">
   <meta name="theme-color" content="#0f1115">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
@@ -18,114 +18,118 @@
 </head>
 <body>
   <!-- 设置页 -->
-  <section id="screen-setup" class="screen active" aria-label="设置">
-    <header class="top">
-      <h1>健身计时</h1>
+  <section id="screen-setup" class="screen active" aria-label="设置" data-i18n-aria="aria.setup">
+    <header class="top setup-top">
+      <h1 data-i18n="app.title">健身计时</h1>
+      <div class="lang-switch" role="group" aria-label="语言 / Language">
+        <button type="button" data-lang="zh">中文</button>
+        <button type="button" data-lang="en">EN</button>
+      </div>
       <p class="sub" id="total-preview">总时长 —</p>
     </header>
 
     <div class="card profile-bar">
       <div class="profile-current">
-        <div class="label">当前配置<span class="unit" id="profile-name">未保存</span></div>
-        <button type="button" class="chip" id="btn-profiles">我的配置</button>
+        <div class="label"><span data-i18n="profile.current">当前配置</span><span class="unit" id="profile-name">未保存</span></div>
+        <button type="button" class="chip" id="btn-profiles" data-i18n="profile.mine">我的配置</button>
       </div>
       <div class="profile-actions">
-        <button type="button" class="chip" id="btn-save">保存</button>
-        <button type="button" class="chip" id="btn-save-as">另存为</button>
+        <button type="button" class="chip" id="btn-save" data-i18n="profile.save">保存</button>
+        <button type="button" class="chip" id="btn-save-as" data-i18n="profile.saveAs">另存为</button>
       </div>
     </div>
 
     <div class="card">
       <div class="row" data-key="workSec" data-step="5" data-min="1" data-max="3600">
-        <div class="label">每个动作<span class="unit">秒</span></div>
+        <div class="label"><span data-i18n="row.workSec">每个动作</span><span class="unit" data-i18n="row.workSec.unit">秒</span></div>
         <div class="stepper">
-          <button class="minus" type="button" aria-label="减少">−</button>
+          <button class="minus" type="button" aria-label="减少" data-i18n-aria="aria.minus">−</button>
           <input type="number" inputmode="numeric" pattern="[0-9]*">
-          <button class="plus" type="button" aria-label="增加">+</button>
+          <button class="plus" type="button" aria-label="增加" data-i18n-aria="aria.plus">+</button>
         </div>
       </div>
       <div class="row" data-key="exerciseCount" data-step="1" data-min="1" data-max="100">
-        <div class="label">动作个数<span class="unit">个</span></div>
+        <div class="label"><span data-i18n="row.exerciseCount">动作个数</span><span class="unit" data-i18n="row.exerciseCount.unit">个</span></div>
         <div class="stepper">
-          <button class="minus" type="button" aria-label="减少">−</button>
+          <button class="minus" type="button" aria-label="减少" data-i18n-aria="aria.minus">−</button>
           <input type="number" inputmode="numeric" pattern="[0-9]*">
-          <button class="plus" type="button" aria-label="增加">+</button>
+          <button class="plus" type="button" aria-label="增加" data-i18n-aria="aria.plus">+</button>
         </div>
       </div>
       <div class="row" data-key="restSec" data-step="5" data-min="0" data-max="600">
-        <div class="label">动作间休息<span class="unit">秒，0 为不休息</span></div>
+        <div class="label"><span data-i18n="row.restSec">动作间休息</span><span class="unit" data-i18n="row.restSec.unit">秒，0 为不休息</span></div>
         <div class="stepper">
-          <button class="minus" type="button" aria-label="减少">−</button>
+          <button class="minus" type="button" aria-label="减少" data-i18n-aria="aria.minus">−</button>
           <input type="number" inputmode="numeric" pattern="[0-9]*">
-          <button class="plus" type="button" aria-label="增加">+</button>
+          <button class="plus" type="button" aria-label="增加" data-i18n-aria="aria.plus">+</button>
         </div>
       </div>
     </div>
 
     <div class="card">
       <div class="row" data-key="rounds" data-step="1" data-min="1" data-max="20">
-        <div class="label">轮数<span class="unit">轮</span></div>
+        <div class="label"><span data-i18n="row.rounds">轮数</span><span class="unit" data-i18n="row.rounds.unit">轮</span></div>
         <div class="stepper">
-          <button class="minus" type="button" aria-label="减少">−</button>
+          <button class="minus" type="button" aria-label="减少" data-i18n-aria="aria.minus">−</button>
           <input type="number" inputmode="numeric" pattern="[0-9]*">
-          <button class="plus" type="button" aria-label="增加">+</button>
+          <button class="plus" type="button" aria-label="增加" data-i18n-aria="aria.plus">+</button>
         </div>
       </div>
       <div class="row" data-key="roundRestSec" data-step="10" data-min="0" data-max="1800">
-        <div class="label">轮间休息<span class="unit">秒</span></div>
+        <div class="label"><span data-i18n="row.roundRestSec">轮间休息</span><span class="unit" data-i18n="row.roundRestSec.unit">秒</span></div>
         <div class="stepper">
-          <button class="minus" type="button" aria-label="减少">−</button>
+          <button class="minus" type="button" aria-label="减少" data-i18n-aria="aria.minus">−</button>
           <input type="number" inputmode="numeric" pattern="[0-9]*">
-          <button class="plus" type="button" aria-label="增加">+</button>
+          <button class="plus" type="button" aria-label="增加" data-i18n-aria="aria.plus">+</button>
         </div>
       </div>
       <div class="row" data-key="prepSec" data-step="1" data-min="0" data-max="60">
-        <div class="label">开始前准备<span class="unit">秒</span></div>
+        <div class="label"><span data-i18n="row.prepSec">开始前准备</span><span class="unit" data-i18n="row.prepSec.unit">秒</span></div>
         <div class="stepper">
-          <button class="minus" type="button" aria-label="减少">−</button>
+          <button class="minus" type="button" aria-label="减少" data-i18n-aria="aria.minus">−</button>
           <input type="number" inputmode="numeric" pattern="[0-9]*">
-          <button class="plus" type="button" aria-label="增加">+</button>
+          <button class="plus" type="button" aria-label="增加" data-i18n-aria="aria.plus">+</button>
         </div>
       </div>
     </div>
 
     <div class="card">
-      <label class="toggle"><span>语音提示</span><input type="checkbox" id="opt-speech"><i></i></label>
-      <label class="toggle"><span>动作中每秒滴声</span><input type="checkbox" id="opt-tick"><i></i></label>
-      <label class="toggle"><span>提示音<small class="unit">关掉语音时用来代替语音</small></span><input type="checkbox" id="opt-beep"><i></i></label>
-      <label class="toggle"><span>离开页面时自动暂停</span><input type="checkbox" id="opt-autopause"><i></i></label>
-      <button type="button" class="link" id="btn-test-voice">试听语音</button>
+      <label class="toggle"><span data-i18n="opt.speech">语音提示</span><input type="checkbox" id="opt-speech"><i></i></label>
+      <label class="toggle"><span data-i18n="opt.tick">动作中每秒滴声</span><input type="checkbox" id="opt-tick"><i></i></label>
+      <label class="toggle"><span><span data-i18n="opt.beep">提示音</span><small class="unit" data-i18n="opt.beep.note">关掉语音时用来代替语音</small></span><input type="checkbox" id="opt-beep"><i></i></label>
+      <label class="toggle"><span data-i18n="opt.autopause">离开页面时自动暂停</span><input type="checkbox" id="opt-autopause"><i></i></label>
+      <button type="button" class="link" id="btn-test-voice" data-i18n="btn.testVoice">试听语音</button>
     </div>
 
     <details class="card names">
-      <summary>动作名称（可选）</summary>
-      <p class="hint">一行一个，按顺序对应第 1、2、3…个动作。填了会念出来，不填只念序号。</p>
-      <textarea id="opt-names" rows="5" placeholder="深蹲&#10;俯卧撑&#10;平板支撑"></textarea>
+      <summary data-i18n="names.summary">动作名称（可选）</summary>
+      <p class="hint" data-i18n="names.hint">一行一个，按顺序对应第 1、2、3…个动作。填了会念出来，不填只念序号。</p>
+      <textarea id="opt-names" rows="5" data-i18n-ph="names.placeholder" placeholder="深蹲&#10;俯卧撑&#10;平板支撑"></textarea>
     </details>
 
     <p class="hint center" id="env-hint"></p>
     <p class="hint center" id="build-info"></p>
 
     <div class="bottom-bar">
-      <button type="button" class="primary big" id="btn-start">开始</button>
+      <button type="button" class="primary big" id="btn-start" data-i18n="btn.start">开始</button>
     </div>
   </section>
 
   <!-- 运行页 -->
-  <section id="screen-run" class="screen" aria-label="计时">
+  <section id="screen-run" class="screen" aria-label="计时" data-i18n-aria="aria.run">
     <header class="top run-top">
-      <span class="pill" id="phase-pill">准备</span>
+      <span class="pill" id="phase-pill" data-i18n="phase.prep">准备</span>
       <span class="sub" id="round-info"></span>
     </header>
 
-    <button type="button" class="ring-wrap" id="ring" aria-label="点按暂停或继续">
+    <button type="button" class="ring-wrap" id="ring" aria-label="点按暂停或继续" data-i18n-aria="aria.ring">
       <svg viewBox="0 0 200 200" class="ring">
         <circle cx="100" cy="100" r="90" class="ring-bg"/>
         <circle cx="100" cy="100" r="90" class="ring-fg" id="ring-fg"/>
       </svg>
       <div class="ring-text">
         <div class="seconds" id="big-seconds">0</div>
-        <div class="paused-tag" id="paused-tag">已暂停 · 点按继续</div>
+        <div class="paused-tag" id="paused-tag" data-i18n="run.pausedTag">已暂停 · 点按继续</div>
       </div>
     </button>
 
@@ -140,38 +144,38 @@
     </div>
 
     <div class="controls">
-      <button type="button" class="ctrl" id="btn-back" aria-label="上一段">⏮</button>
-      <button type="button" class="ctrl main" id="btn-pause">暂停</button>
-      <button type="button" class="ctrl" id="btn-skip" aria-label="下一段">⏭</button>
+      <button type="button" class="ctrl" id="btn-back" aria-label="上一段" data-i18n-aria="aria.back">⏮</button>
+      <button type="button" class="ctrl main" id="btn-pause" data-i18n="btn.pause">暂停</button>
+      <button type="button" class="ctrl" id="btn-skip" aria-label="下一段" data-i18n-aria="aria.skip">⏭</button>
     </div>
-    <button type="button" class="link danger" id="btn-stop">结束训练</button>
+    <button type="button" class="link danger" id="btn-stop" data-i18n="btn.stop">结束训练</button>
   </section>
 
   <!-- 完成页 -->
-  <section id="screen-done" class="screen" aria-label="完成">
+  <section id="screen-done" class="screen" aria-label="完成" data-i18n-aria="aria.done">
     <div class="done-box">
       <div class="done-emoji" aria-hidden="true">✓</div>
-      <h2>训练完成</h2>
+      <h2 data-i18n="done.title">训练完成</h2>
       <p class="sub" id="done-summary"></p>
-      <button type="button" class="primary big" id="btn-again">再来一次</button>
-      <button type="button" class="link" id="btn-home">返回设置</button>
+      <button type="button" class="primary big" id="btn-again" data-i18n="btn.again">再来一次</button>
+      <button type="button" class="link" id="btn-home" data-i18n="btn.home">返回设置</button>
     </div>
   </section>
 
   <!-- 配置管理 -->
-  <section id="sheet-profiles" class="sheet" hidden aria-label="我的配置">
+  <section id="sheet-profiles" class="sheet" hidden aria-label="我的配置" data-i18n-aria="profile.mine">
     <div class="sheet-panel">
       <header class="sheet-head">
-        <h2>我的配置</h2>
-        <button type="button" class="link" id="btn-sheet-close">完成</button>
+        <h2 data-i18n="profile.mine">我的配置</h2>
+        <button type="button" class="link" id="btn-sheet-close" data-i18n="sheet.close">完成</button>
       </header>
       <ul class="profile-list" id="profile-list"></ul>
-      <p class="hint" id="profile-empty">还没有保存的配置。在设置页调好参数后，点“另存为”起个名字就行。</p>
+      <p class="hint" id="profile-empty" data-i18n="sheet.empty">还没有保存的配置。在设置页调好参数后，点“另存为”起个名字就行。</p>
       <div class="sheet-actions">
-        <button type="button" class="secondary" id="btn-import">从文件导入</button>
-        <button type="button" class="secondary" id="btn-export-all">全部导出到文件</button>
+        <button type="button" class="secondary" id="btn-import" data-i18n="sheet.import">从文件导入</button>
+        <button type="button" class="secondary" id="btn-export-all" data-i18n="sheet.exportAll">全部导出到文件</button>
       </div>
-      <p class="hint">导出的是 .json 文件，可以存到“文件”App 或 iCloud 云盘，换手机或重装后再导入。</p>
+      <p class="hint" data-i18n="sheet.hint">导出的是 .json 文件，可以存到“文件”App 或 iCloud 云盘，换手机或重装后再导入。</p>
       <input type="file" id="file-import" accept=".json,application/json,text/plain" hidden>
     </div>
   </section>
@@ -179,6 +183,7 @@
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
   <script src="js/version.js"></script>
+  <script src="js/i18n.js"></script>
   <script src="js/engine.js"></script>
   <script src="js/profiles.js"></script>
   <script src="js/voice.js"></script>

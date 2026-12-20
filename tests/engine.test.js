@@ -85,3 +85,17 @@ t.update(w.state(0));
 const jump = t.update(w.state(12500)).map(c=>E.cueText(c,p));
 assert.strictEqual(jump.length, 1); console.log('jump ->', jump);
 console.log('ALL ENGINE TESTS PASSED');
+// 英文语音
+p = E.buildPlan({prepSec:5, workSec:20, exerciseCount:2, restSec:10, rounds:2, roundRestSec:60, names:['Squats']});
+const en = []; { const w2 = new E.Workout(p), t2 = new E.CueTracker(); w2.start(0);
+  for (let ms = 0; ms <= p.totalMs + 500; ms += 250) t2.update(w2.state(ms)).forEach(c => { const s = E.cueText(c, p, 'en'); if (s) en.push(s); }); }
+console.log('EN:', en.join(' | '));
+assert.strictEqual(en[0], 'Get ready. Starting in 5 seconds');
+assert.ok(en.includes('Round 1. Exercise 1, Squats. Go!'));
+assert.ok(en.includes('Rest 10 seconds. Next up, exercise 2'));
+assert.ok(en.includes('Round 1 complete. Rest 1 minute'));
+assert.ok(en.includes('five') && en.includes('one') && en.includes('10 seconds left'));
+assert.strictEqual(en[en.length - 1], 'Workout complete. Great job!');
+assert.ok(!en.some(s => /[\u4e00-\u9fff]/.test(s.replace('Squats',''))));
+assert.strictEqual(E.cueText({kind:'count', n:3}, p), '三');   // 不传语言仍是中文
+console.log('ALL ENGINE TESTS PASSED (EN)');

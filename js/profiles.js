@@ -7,6 +7,9 @@
 
   var E = root.TimerEngine || (typeof require === 'function' ? require('./engine.js') : null);
 
+  /** 界面是英文时返回英文，否则中文（Node 测试里没有 I18n，默认中文） */
+  function L(zh, en) { return root.I18n && root.I18n.lang() === 'en' ? en : zh; }
+
   var STORE_KEY = 'fitness-timer.profiles.v1';
   var FILE_APP = 'fitness-timer';
   var FILE_VERSION = 1;
@@ -33,7 +36,7 @@
   function cleanName(name, fallback) {
     var s = String(name == null ? '' : name).replace(/[\u0000-\u001f]/g, '').trim();
     if (s.length > NAME_MAX) s = s.slice(0, NAME_MAX);
-    return s || fallback || '未命名配置';
+    return s || fallback || L('未命名配置', 'Untitled preset');
   }
 
   /** 名字重复时自动加 (2)、(3)… */
@@ -58,10 +61,10 @@
     var plan = E.buildPlan(c);
     var s = Math.round(plan.totalMs / 1000);
     var t = Math.floor(s / 60) + ':' + (s % 60 < 10 ? '0' : '') + (s % 60);
-    var parts = [c.workSec + '秒 × ' + c.exerciseCount + '个'];
-    if (c.restSec) parts.push('休息' + c.restSec + '秒');
-    if (c.rounds > 1) parts.push(c.rounds + '轮');
-    parts.push('共 ' + t);
+    var parts = [L(c.workSec + '秒 × ' + c.exerciseCount + '个', c.workSec + 's × ' + c.exerciseCount)];
+    if (c.restSec) parts.push(L('休息' + c.restSec + '秒', 'rest ' + c.restSec + 's'));
+    if (c.rounds > 1) parts.push(L(c.rounds + '轮', c.rounds + ' rounds'));
+    parts.push(L('共 ', 'total ') + t);
     return parts.join(' · ');
   }
 
@@ -175,7 +178,7 @@
 
   function safeFileName(name) {
     var s = String(name || '').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '').trim();
-    return (s || '配置') + '.json';
+    return (s || L('配置', 'preset')) + '.json';
   }
 
   function ImportError(msg) { this.name = 'ImportError'; this.message = msg; }
@@ -191,10 +194,10 @@
       if (k in cfg) {
         var v = cfg[k];
         var ok = (typeof v === 'number' && isFinite(v)) || (typeof v === 'string' && /^\s*\d+\s*$/.test(v));
-        if (!ok) throw new ImportError(label + '的“' + k + '”不是数字');
+        if (!ok) throw new ImportError(L(label + '的“' + k + '”不是数字', label + ': "' + k + '" is not a number'));
       }
     });
-    if ('names' in cfg && !Array.isArray(cfg.names)) throw new ImportError(label + '的动作名称格式不对');
+    if ('names' in cfg && !Array.isArray(cfg.names)) throw new ImportError(L(label + '的动作名称格式不对', label + ': exercise names are in the wrong format'));
   }
 
   /**
@@ -205,28 +208,28 @@
    * 返回 [{ name, config }]，格式不对时抛出带中文说明的错误。
    */
   function parseImport(text, fallbackName) {
-    if (typeof text !== 'string') throw new ImportError('读不到文件内容');
-    if (text.length > MAX_IMPORT_BYTES) throw new ImportError('文件太大，不像是配置文件');
+    if (typeof text !== 'string') throw new ImportError(L('读不到文件内容', 'couldn\'t read the file'));
+    if (text.length > MAX_IMPORT_BYTES) throw new ImportError(L('文件太大，不像是配置文件', 'file is too large to be a preset file'));
     var data;
-    try { data = JSON.parse(text.replace(/^\uFEFF/, '')); } catch (e) { throw new ImportError('不是有效的 JSON 文件'); }
-    if (!data || typeof data !== 'object') throw new ImportError('文件里没有配置');
-    if (data.app && data.app !== FILE_APP) throw new ImportError('这不是健身计时的配置文件');
-    if (typeof data.version === 'number' && data.version > FILE_VERSION) throw new ImportError('配置文件来自更新的版本，请先更新 App');
+    try { data = JSON.parse(text.replace(/^\uFEFF/, '')); } catch (e) { throw new ImportError(L('不是有效的 JSON 文件', 'not a valid JSON file')); }
+    if (!data || typeof data !== 'object') throw new ImportError(L('文件里没有配置', 'no presets in the file'));
+    if (data.app && data.app !== FILE_APP) throw new ImportError(L('这不是健身计时的配置文件', 'this isn\'t a Workout Timer preset file'));
+    if (typeof data.version === 'number' && data.version > FILE_VERSION) throw new ImportError(L('配置文件来自更新的版本，请先更新 App', 'the file comes from a newer version, please update the app first'));
 
     var raw;
     if (Array.isArray(data.profiles)) raw = data.profiles;
     else if (data.config) raw = [data];
     else if (looksLikeConfig(data)) raw = [{ name: data.name, config: data }];
-    else throw new ImportError('文件里没有找到训练配置');
+    else throw new ImportError(L('文件里没有找到训练配置', 'no workout settings found in the file'));
 
-    if (!raw.length) throw new ImportError('文件里没有配置');
-    if (raw.length > 200) throw new ImportError('配置太多（超过 200 份）');
+    if (!raw.length) throw new ImportError(L('文件里没有配置', 'no presets in the file'));
+    if (raw.length > 200) throw new ImportError(L('配置太多（超过 200 份）', 'too many presets (over 200)'));
 
     return raw.map(function (item, i) {
-      var label = raw.length > 1 ? '第 ' + (i + 1) + ' 份配置' : '配置';
-      if (!item || typeof item !== 'object' || !looksLikeConfig(item.config)) throw new ImportError(label + '缺少训练参数');
+      var label = raw.length > 1 ? L('第 ' + (i + 1) + ' 份配置', 'Preset ' + (i + 1)) : L('配置', 'Preset');
+      if (!item || typeof item !== 'object' || !looksLikeConfig(item.config)) throw new ImportError(L(label + '缺少训练参数', label + ' is missing workout settings'));
       checkNumbers(item.config, label);
-      return { name: cleanName(item.name, fallbackName || '导入的配置'), config: pickConfig(item.config) };
+      return { name: cleanName(item.name, fallbackName || L('导入的配置', 'Imported preset')), config: pickConfig(item.config) };
     });
   }
 

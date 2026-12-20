@@ -5,6 +5,8 @@
   var E = self.TimerEngine;
   var Voice = self.Voice;
   var WakeLock = self.WakeLock;
+  var I18n = self.I18n;
+  var t = I18n.t;
   var BUILD = self.APP_BUILD || { version: '?', builtAt: '' };
   var STORE_KEY = 'fitness-timer.settings.v1';
   var RING_LEN = 2 * Math.PI * 90;
@@ -13,7 +15,10 @@
 
   var P = self.Profiles;
   var settings = loadSettings();
-  var store = new P.Store(safeStorage());
+  var storage = safeStorage();
+  var store = new P.Store(storage);
+  I18n.load(storage);
+  Voice.setLang(I18n.lang());
   var plan = null;
   var workout = null;
   var cues = new E.CueTracker();
@@ -116,16 +121,42 @@
       Voice.speechEnabled = true;
       Voice.beepEnabled = settings.beep;
       Voice.beep('soft', true);
-      Voice.speak('第1个动作，开始。五，四，三，二，一');
+      Voice.speak(E.sampleText(I18n.lang()));
       Voice.speechEnabled = settings.speech;
       renderEnvHint();
     });
 
     $('btn-start').addEventListener('click', startWorkout);
+    Array.prototype.forEach.call(document.querySelectorAll('.lang-switch button'), function (b) {
+      b.addEventListener('click', function () { switchLang(b.dataset.lang); });
+    });
     initProfiles();
+    applyLang();
     renderTotal();
     renderEnvHint();
     renderBuildInfo();
+  }
+
+  /* ---------- 语言 ---------- */
+  function applyLang() {
+    I18n.apply(document);
+    Array.prototype.forEach.call(document.querySelectorAll('.lang-switch button'), function (b) {
+      var on = b.dataset.lang === I18n.lang();
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+  }
+
+  function switchLang(l) {
+    if (l === I18n.lang()) return;
+    I18n.setLang(l, storage);
+    Voice.setLang(l);
+    applyLang();
+    renderTotal();
+    renderProfileBar();
+    renderProfileList();
+    renderBuildInfo();
+    renderEnvHint();
   }
 
   /* ---------- 多份配置 ---------- */
@@ -146,30 +177,30 @@
   function renderProfileBar() {
     var a = store.active();
     var el = $('profile-name');
-    el.textContent = a ? a.name : '未保存';
+    el.textContent = a ? a.name : t('profile.unsaved');
     el.classList.toggle('dirty', isDirty());
-    $('btn-save').textContent = a && isDirty() ? '保存修改' : '保存';
+    $('btn-save').textContent = a && isDirty() ? t('profile.saveChanges') : t('profile.save');
   }
 
   function defaultName() {
-    return settings.workSec + '秒 × ' + settings.exerciseCount + '个';
+    return t('p.defaultName', { w: settings.workSec, n: settings.exerciseCount });
   }
 
   function askName(title, current) {
     var v = window.prompt(title, current);
     if (v === null) return null; // 取消
     v = P.cleanName(v, '');
-    if (!v) { toast('名字不能为空'); return null; }
+    if (!v) { toast(t('p.nameEmpty')); return null; }
     return v;
   }
 
   function saveAs() {
-    var name = askName('给这份配置起个名字', defaultName());
+    var name = askName(t('p.askName'), defaultName());
     if (!name) return;
     var p = store.create(name, settings);
     renderProfileBar();
     renderProfileList();
-    toast('已保存为「' + p.name + '」');
+    toast(t('p.savedAs', { name: p.name }));
   }
 
   function saveCurrent() {
@@ -178,13 +209,13 @@
     store.update(a.id, settings);
     renderProfileBar();
     renderProfileList();
-    toast('已保存到「' + a.name + '」');
+    toast(t('p.savedTo', { name: a.name }));
   }
 
   function loadProfile(id) {
     var p = store.get(id);
     if (!p) return;
-    if (isDirty() && !window.confirm('「' + store.active().name + '」的修改还没保存，加载后这些修改会丢掉。继续？')) return;
+    if (isDirty() && !window.confirm(t('p.confirmLoad', { name: store.active().name }))) return;
     var c = P.pickConfig(p.config);
     Object.keys(c).forEach(function (k) { settings[k] = c[k]; });
     saveSettings();
@@ -192,27 +223,27 @@
     fillForm();
     renderProfileList();
     closeSheet();
-    toast('已加载「' + p.name + '」');
+    toast(t('p.loaded', { name: p.name }));
   }
 
   function renameProfile(id) {
     var p = store.get(id);
     if (!p) return;
-    var name = askName('新名字', p.name);
+    var name = askName(t('p.newName'), p.name);
     if (!name || name === p.name) return;
     var r = store.rename(id, name);
     renderProfileBar();
     renderProfileList();
-    toast(r.name === name ? '已改名为「' + r.name + '」' : '名字重复，已改为「' + r.name + '」');
+    toast(r.name === name ? t('p.renamed', { name: r.name }) : t('p.renamedDup', { name: r.name }));
   }
 
   function deleteProfile(id) {
     var p = store.get(id);
-    if (!p || !window.confirm('删除「' + p.name + '」？删除后不能恢复，除非你导出过文件。')) return;
+    if (!p || !window.confirm(t('p.confirmDelete', { name: p.name }))) return;
     store.remove(id);
     renderProfileBar();
     renderProfileList();
-    toast('已删除「' + p.name + '」');
+    toast(t('p.deleted', { name: p.name }));
   }
 
   /* 导出：iOS 上弹出分享面板，可选“存储到文件”；不支持时退回到下载 */
@@ -222,7 +253,7 @@
     a.href = url; a.download = filename;
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(function () { URL.revokeObjectURL(url); }, 10000);
-    toast('已导出 ' + filename);
+    toast(t('p.exported', { file: filename }));
   }
 
   function exportFile(filename, text) {
@@ -231,7 +262,7 @@
     if (file && navigator.canShare && navigator.share && navigator.canShare({ files: [file] })) {
       // 必须在点击里直接调用，iOS 才会弹出分享面板
       navigator.share({ files: [file] }).then(function () {
-        toast('已导出 ' + filename);
+        toast(t('p.exported', { file: filename }));
       }).catch(function (err) {
         if (err && err.name === 'AbortError') return; // 用户取消
         downloadText(filename, text);
@@ -243,13 +274,13 @@
 
   function exportOne(id) {
     var p = store.get(id);
-    if (p) exportFile(P.safeFileName('健身计时-' + p.name), P.exportText([p]));
+    if (p) exportFile(P.safeFileName(t('p.filePrefix') + p.name), P.exportText([p]));
   }
 
   function exportAll() {
     var list = store.list();
-    if (!list.length) { toast('还没有可导出的配置'); return; }
-    exportFile(P.safeFileName('健身计时-全部配置'), P.exportText(list));
+    if (!list.length) { toast(t('p.nothingToExport')); return; }
+    exportFile(P.safeFileName(t('p.fileAll')), P.exportText(list));
   }
 
   function importFromFile(file) {
@@ -260,14 +291,14 @@
       try {
         items = P.parseImport(String(reader.result || ''), file.name.replace(/\.[^.]*$/, ''));
       } catch (e) {
-        window.alert('导入失败：' + (e && e.message ? e.message : '文件格式不对'));
+        window.alert(t('p.importFailed', { msg: e && e.message ? e.message : t('p.importBadFormat') }));
         return;
       }
       var added = store.addImported(items);
       renderProfileList();
-      toast(added.length === 1 ? '已导入「' + added[0].name + '」，点“加载”即可使用' : '已导入 ' + added.length + ' 份配置');
+      toast(added.length === 1 ? t('p.importedOne', { name: added[0].name }) : t('p.importedMany', { n: added.length }));
     };
-    reader.onerror = function () { window.alert('导入失败：读不到这个文件'); };
+    reader.onerror = function () { window.alert(t('p.importUnreadable')); };
     reader.readAsText(file);
   }
 
@@ -288,12 +319,12 @@
       sum.textContent = P.summary(p.config);
       var btns = document.createElement('div');
       btns.className = 'p-btns';
-      [['加载', loadProfile, ''], ['重命名', renameProfile, ''], ['导出', exportOne, ''], ['删除', deleteProfile, ' danger']]
+      [['load', loadProfile, ''], ['rename', renameProfile, ''], ['export', exportOne, ''], ['delete', deleteProfile, ' danger']]
         .forEach(function (b) {
           var btn = document.createElement('button');
           btn.type = 'button';
           btn.className = 'chip' + b[2];
-          btn.textContent = b[0];
+          btn.textContent = t('p.' + b[0]);
           btn.dataset.action = b[0];
           btn.addEventListener('click', function () { b[1](p.id); });
           btns.appendChild(btn);
@@ -326,8 +357,7 @@
 
   function renderTotal() {
     var p = E.buildPlan(settings);
-    $('total-preview').textContent = '总时长 ' + fmtClock(p.totalMs) + ' · 共 ' +
-      (p.config.exerciseCount * p.config.rounds) + ' 个动作';
+    $('total-preview').textContent = t('total', { time: fmtClock(p.totalMs), n: p.config.exerciseCount * p.config.rounds });
   }
 
   /** 发布时间按埃德蒙顿时间显示，例如 2026-12-19 22:15 */
@@ -346,17 +376,17 @@
   }
 
   function renderBuildInfo() {
-    var t = fmtBuildTime(BUILD.builtAt);
-    $('build-info').textContent = '版本 ' + BUILD.version + (t ? ' · ' + t + ' 发布' : '');
+    var when = fmtBuildTime(BUILD.builtAt);
+    $('build-info').textContent = t('build', { v: BUILD.version }) + (when ? t('build.time', { t: when }) : '');
   }
 
   function renderEnvHint() {
     var parts = [];
-    if (!Voice.supported()) parts.push('这个浏览器不支持语音，只有提示音');
-    else parts.push('语音：' + Voice.voiceName());
-    if (!WakeLock.supported()) parts.push('不支持自动常亮，请把“自动锁定”调长');
+    if (!Voice.supported()) parts.push(t('env.noSpeech'));
+    else parts.push(t('env.voice', { name: Voice.voiceName() }));
+    if (!WakeLock.supported()) parts.push(t('env.noWake'));
     var standalone = window.navigator.standalone || (window.matchMedia && matchMedia('(display-mode: standalone)').matches);
-    if (!standalone && /iPhone|iPad/.test(navigator.userAgent)) parts.push('用 Safari 分享 → 添加到主屏幕后可离线使用');
+    if (!standalone && /iPhone|iPad/.test(navigator.userAgent)) parts.push(t('env.addHome'));
     $('env-hint').textContent = parts.join(' · ');
   }
 
@@ -422,7 +452,7 @@
       else if (cue.kind === 'done') Voice.beep('end');
       return;
     }
-    Voice.speak(E.cueText(cue, plan));
+    Voice.speak(E.cueText(cue, plan, I18n.lang()));
   }
 
   function togglePause() {
@@ -455,7 +485,7 @@
     if (!workout) return;
     var wasRunning = workout.status === 'running';
     if (wasRunning) workout.pause(performance.now());
-    if (!window.confirm('结束这次训练？')) {
+    if (!window.confirm(t('confirm.stop'))) {
       if (wasRunning) { workout.resume(performance.now()); }
       return;
     }
@@ -471,12 +501,9 @@
     stopLoop();
     WakeLock.release();
     var cfg = plan.config;
-    $('done-summary').textContent = '用时 ' + fmtClock(plan.totalMs) + ' · ' + cfg.rounds + ' 轮 × ' +
-      cfg.exerciseCount + ' 个动作';
+    $('done-summary').textContent = t('done.summary', { time: fmtClock(plan.totalMs), r: cfg.rounds, n: cfg.exerciseCount });
     show('screen-done');
   }
-
-  var PHASE = { prep: '准备', work: '动作', rest: '休息', roundRest: '轮间休息' };
 
   function render(st) {
     if (!workout) return;
@@ -487,34 +514,34 @@
     document.body.dataset.phase = seg.type;
     document.body.classList.toggle('is-paused', st.status === 'paused');
 
-    $('phase-pill').textContent = PHASE[seg.type];
+    $('phase-pill').textContent = t('phase.' + seg.type);
     $('big-seconds').textContent = st.remainingSec;
     var frac = seg.duration > 0 ? st.remainingMs / (seg.duration * 1000) : 0;
     $('ring-fg').style.strokeDashoffset = String(RING_LEN * (1 - frac));
 
     var round = seg.round || 1;
-    $('round-info').textContent = cfg.rounds > 1 ? '第 ' + round + ' / ' + cfg.rounds + ' 轮' : '';
+    $('round-info').textContent = cfg.rounds > 1 ? t('run.round', { r: round, total: cfg.rounds }) : '';
 
     if (seg.type === 'work') {
-      $('ex-title').textContent = '第 ' + seg.exercise + ' / ' + cfg.exerciseCount + ' 个动作' + (seg.name ? ' · ' + seg.name : '');
+      $('ex-title').textContent = t('run.exercise', { e: seg.exercise, n: cfg.exerciseCount }) + (seg.name ? ' · ' + seg.name : '');
       var nxt = plan.segments[seg.index + 1];
       while (nxt && nxt.type !== 'work') nxt = plan.segments[nxt.index + 1];
-      $('ex-next').textContent = nxt ? '下一个：第 ' + nxt.exercise + ' 个' + (nxt.name ? ' · ' + nxt.name : '') : '最后一个，坚持住';
+      $('ex-next').textContent = nxt ? t('run.next', { e: nxt.exercise }) + (nxt.name ? ' · ' + nxt.name : '') : t('run.last');
     } else {
-      $('ex-title').textContent = seg.type === 'prep' ? '准备开始' : (seg.type === 'roundRest' ? '第 ' + seg.round + ' 轮完成' : '休息一下');
-      $('ex-next').textContent = seg.next ? '下一个：第 ' + seg.next.exercise + ' 个动作' + (seg.next.name ? ' · ' + seg.next.name : '') : '';
+      $('ex-title').textContent = seg.type === 'prep' ? t('run.prepTitle') : (seg.type === 'roundRest' ? t('run.roundDone', { r: seg.round }) : t('run.restTitle'));
+      $('ex-next').textContent = seg.next ? t('run.nextAfterRest', { e: seg.next.exercise }) + (seg.next.name ? ' · ' + seg.next.name : '') : '';
     }
 
     $('overall-fill').style.width = (100 * st.elapsedMs / st.totalMs).toFixed(2) + '%';
-    $('overall-left').textContent = '剩余 ' + fmtClock(st.totalMs - st.elapsedMs);
-    $('btn-pause').textContent = st.status === 'paused' ? '继续' : '暂停';
+    $('overall-left').textContent = t('run.left', { time: fmtClock(st.totalMs - st.elapsedMs) });
+    $('btn-pause').textContent = st.status === 'paused' ? t('btn.resume') : t('btn.pause');
   }
 
   function renderWakeState() {
     var el = $('wake-state');
     if (!el) return;
-    if (WakeLock.active()) el.textContent = '屏幕常亮中';
-    else if (!WakeLock.supported()) el.textContent = '请关闭自动锁定';
+    if (WakeLock.active()) el.textContent = t('wake.on');
+    else if (!WakeLock.supported()) el.textContent = t('wake.off');
     else el.textContent = '';
   }
 
@@ -564,6 +591,7 @@
   // 供测试和调试使用
   self.App = {
     renderWakeState: renderWakeState,
+    switchLang: switchLang,
     fmtBuildTime: fmtBuildTime,
     debug: function () {
       var st = workout ? workout.state(performance.now()) : null;

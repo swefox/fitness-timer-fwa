@@ -213,7 +213,7 @@
   }
 
   /** 把提示变成要念的中文 */
-  function cueText(cue, plan) {
+  function cueTextZh(cue, plan) {
     var cfg = plan.config;
     switch (cue.kind) {
       case 'segment': {
@@ -243,6 +243,55 @@
     return '';
   }
 
+  var EN_DIGITS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
+
+  function describeSecondsEn(s) {
+    var plural = function (n, w) { return n + ' ' + w + (n === 1 ? '' : 's'); };
+    if (s < 60) return plural(s, 'second');
+    var m = Math.floor(s / 60), r = s % 60;
+    return plural(m, 'minute') + (r ? ' ' + plural(r, 'second') : '');
+  }
+
+  /** 英文语音 */
+  function cueTextEn(cue, plan) {
+    var cfg = plan.config;
+    switch (cue.kind) {
+      case 'segment': {
+        var s = cue.segment;
+        if (s.type === 'prep') return s.duration >= 5 ? 'Get ready. Starting in ' + describeSecondsEn(s.duration) : 'Get ready';
+        if (s.type === 'work') {
+          var head = '';
+          if (cfg.rounds > 1 && s.exercise === 1) head = 'Round ' + s.round + '. ';
+          return head + 'Exercise ' + s.exercise + (s.name ? ', ' + s.name : '') + '. Go!';
+        }
+        if (s.type === 'rest') {
+          if (s.duration < 8) return 'Rest';
+          var t = 'Rest ' + describeSecondsEn(s.duration);
+          if (s.next) t += '. Next up, exercise ' + s.next.exercise + (s.next.name ? ', ' + s.next.name : '');
+          return t;
+        }
+        if (s.type === 'roundRest') return 'Round ' + s.round + ' complete. Rest ' + describeSecondsEn(s.duration);
+        return '';
+      }
+      case 'count': return EN_DIGITS[cue.n] || String(cue.n);
+      case 'tick': return '';
+      case 'tenLeft': return '10 seconds left';
+      case 'half': return 'Halfway there';
+      case 'done': return 'Workout complete. Great job!';
+    }
+    return '';
+  }
+
+  /** 要念的话。lang 为 'en' 时念英文，否则中文 */
+  function cueText(cue, plan, lang) {
+    return lang === 'en' ? cueTextEn(cue, plan) : cueTextZh(cue, plan);
+  }
+
+  /** “试听语音”念的句子 */
+  function sampleText(lang) {
+    return lang === 'en' ? 'Exercise 1. Go! Five, four, three, two, one' : '第1个动作，开始。五，四，三，二，一';
+  }
+
   var api = {
     DEFAULTS: DEFAULTS,
     normalizeConfig: normalizeConfig,
@@ -250,6 +299,7 @@
     Workout: Workout,
     CueTracker: CueTracker,
     cueText: cueText,
+    sampleText: sampleText,
     describeSeconds: describeSeconds
   };
 

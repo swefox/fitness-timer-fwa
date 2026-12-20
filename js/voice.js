@@ -3,7 +3,8 @@
   'use strict';
 
   var synth = root.speechSynthesis || null;
-  var zhVoice = null;
+  var lang = 'zh';     // 'zh' 或 'en'
+  var curVoice = null; // 当前语言选中的系统语音
   var audioCtx = null;
   var speakingUntil = 0; // 自己记录语音大约什么时候念完，不依赖 iOS 不太可靠的 speaking 状态
 
@@ -18,15 +19,42 @@
     } catch (e) { /* 不支持时忽略 */ }
   }
 
+  var PREF = {
+    zh: ['zh-CN', 'zh_CN', 'cmn-Hans-CN', 'zh-Hans', 'zh-TW', 'zh-HK', 'zh'],
+    en: ['en-US', 'en-CA', 'en-GB', 'en-AU', 'en-IE', 'en-NZ', 'en']
+  };
+  // 英文优先用这些自然的声音（iOS / macOS / Chrome 常见）
+  var EN_GOOD = ['Samantha', 'Alex', 'Ava', 'Allison', 'Susan', 'Tom', 'Karen', 'Daniel', 'Moira', 'Tessa', 'Serena', 'Google US English', 'Google UK English Female'];
+  // iOS 的英文列表里有一些搞怪声音，不能选到
+  var EN_NOVELTY = /^(Albert|Bad News|Bahh|Bells|Boing|Bubbles|Cellos|Good News|Jester|Organ|Superstar|Trinoids|Whisper|Wobble|Zarvox|Fred|Junior|Kathy|Ralph|Grandma|Grandpa|Rocko|Shelley|Sandy|Flo|Eddy|Reed)\b/i;
+  var DEFAULT_LANG = { zh: 'zh-CN', en: 'en-US' };
+
+  function langOf(v) { return (v.lang || '').replace('_', '-').toLowerCase(); }
+
   function pickVoice() {
+    curVoice = null;
     if (!synth) return;
     var voices = synth.getVoices() || [];
-    var pref = ['zh-CN', 'zh_CN', 'cmn-Hans-CN', 'zh-Hans', 'zh-TW', 'zh-HK', 'zh'];
-    for (var p = 0; p < pref.length; p++) {
-      for (var i = 0; i < voices.length; i++) {
-        var lang = (voices[i].lang || '').replace('_', '-');
-        if (lang.toLowerCase().indexOf(pref[p].toLowerCase()) === 0) { zhVoice = voices[i]; return; }
+    var prefs = PREF[lang] || PREF.zh;
+    var ok = function (v) { return !(lang === 'en' && EN_NOVELTY.test(v.name || '')); };
+    if (lang === 'en') {
+      // 先按喜欢的名字找，同名时偏向 en-US
+      for (var n = 0; n < EN_GOOD.length; n++) {
+        for (var i = 0; i < voices.length; i++) {
+          if (langOf(voices[i]).indexOf('en') === 0 && (voices[i].name || '').indexOf(EN_GOOD[n]) === 0) { curVoice = voices[i]; return; }
+        }
       }
+    }
+    for (var p = 0; p < prefs.length; p++) {
+      var want = prefs[p].replace('_', '-').toLowerCase();
+      var first = null;
+      for (var j = 0; j < voices.length; j++) {
+        if (langOf(voices[j]).indexOf(want) === 0 && ok(voices[j])) {
+          if (voices[j]['default']) { curVoice = voices[j]; return; }
+          if (!first) first = voices[j];
+        }
+      }
+      if (first) { curVoice = first; return; }
     }
   }
 
@@ -42,7 +70,18 @@
     lastSpoken: '',
 
     supported: function () { return !!synth; },
-    voiceName: function () { return zhVoice ? zhVoice.name + '（' + zhVoice.lang + '）' : (synth ? '系统默认' : '不支持'); },
+    voiceName: function () {
+      var T = root.I18n ? root.I18n.t : function (k) { return k === 'voice.none' ? '不支持' : '系统默认'; };
+      if (curVoice) return curVoice.name + (lang === 'en' ? ' (' : '（') + curVoice.lang + (lang === 'en' ? ')' : '）');
+      return synth ? T('voice.default') : T('voice.none');
+    },
+
+    /** 切换语音语言：'zh' 或 'en' */
+    setLang: function (l) {
+      lang = l === 'en' ? 'en' : 'zh';
+      pickVoice();
+    },
+    lang: function () { return lang; },
 
     /** 必须在点击事件里同步调用 */
     unlock: function () {
@@ -71,12 +110,12 @@
       try {
         synth.cancel(); // 新提示优先，保证“开始”和倒数准时
         var u = new SpeechSynthesisUtterance(text);
-        u.lang = zhVoice ? zhVoice.lang : 'zh-CN';
-        if (zhVoice) u.voice = zhVoice;
+        u.lang = curVoice ? curVoice.lang : DEFAULT_LANG[lang];
+        if (curVoice) u.voice = curVoice;
         u.rate = 1.05;
         u.volume = 1;
-        // 按字数估算念完的时间，最多 4 秒；念完事件来了就提前结束
-        speakingUntil = nowMs() + Math.min(4000, 300 + text.length * 200);
+        // 按字数估算念完的时间（英文字母念得快，按每个 75 毫秒），最多 4 秒；念完事件来了就提前结束
+        speakingUntil = nowMs() + Math.min(4000, 300 + text.length * (lang === 'en' ? 75 : 200));
         u.onend = u.onerror = function () { if (synth && !synth.pending) speakingUntil = 0; };
         synth.speak(u);
       } catch (e) { /* 忽略 */ }
