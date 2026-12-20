@@ -5,6 +5,18 @@
   var synth = root.speechSynthesis || null;
   var zhVoice = null;
   var audioCtx = null;
+  var speakingUntil = 0; // 自己记录语音大约什么时候念完，不依赖 iOS 不太可靠的 speaking 状态
+
+  function nowMs() { return (root.performance && performance.now) ? performance.now() : Date.now(); }
+
+  /* iOS 17+：把音频会话设为“播放”，这样侧边静音键打开时滴声也能响（语音本来就会响） */
+  function setPlaybackSession() {
+    try {
+      if (root.navigator && navigator.audioSession && navigator.audioSession.type !== 'playback') {
+        navigator.audioSession.type = 'playback';
+      }
+    } catch (e) { /* 不支持时忽略 */ }
+  }
 
   function pickVoice() {
     if (!synth) return;
@@ -34,6 +46,7 @@
 
     /** 必须在点击事件里同步调用 */
     unlock: function () {
+      setPlaybackSession();
       try {
         var AC = root.AudioContext || root.webkitAudioContext;
         if (AC) {
@@ -62,33 +75,42 @@
         if (zhVoice) u.voice = zhVoice;
         u.rate = 1.05;
         u.volume = 1;
+        // 按字数估算念完的时间，最多 4 秒；念完事件来了就提前结束
+        speakingUntil = nowMs() + Math.min(4000, 300 + text.length * 200);
+        u.onend = u.onerror = function () { if (synth && !synth.pending) speakingUntil = 0; };
         synth.speak(u);
       } catch (e) { /* 忽略 */ }
     },
 
     /** 正在念的时候不打滴声，免得两个声音叠在一起 */
     isSpeaking: function () {
-      try { return !!(synth && this.speechEnabled && (synth.speaking || synth.pending)); } catch (e) { return false; }
+      return !!(synth && this.speechEnabled && nowMs() < speakingUntil);
     },
 
     stopSpeaking: function () {
+      speakingUntil = 0;
       if (synth) { try { synth.cancel(); } catch (e) { /* 忽略 */ } }
     },
 
-    /** kind: 'tick' 短促高音（倒数），'go' 长音（开始），'end' 双音（完成） */
-    beep: function (kind) {
-      if (!this.beepEnabled || !audioCtx) return;
+    /**
+     * kind: 'soft' 每秒滴声，'tick' 短促高音（倒数），'go' 长音（开始），'end' 双音（完成）
+     * force: 不受“提示音”开关影响（每秒滴声有自己的开关）
+     */
+    beep: function (kind, force) {
+      if ((!this.beepEnabled && !force) || !audioCtx) return;
       try {
-        var t0 = audioCtx.currentTime;
-        var vol = kind === 'soft' ? 0.12 : 0.5;
-        var tones = kind === 'soft' ? [[1000, 0, 0.07]]
+        // iOS 在语音播放、来电或切后台后可能把音频挂起，每次响之前先恢复
+        if (audioCtx.state !== 'running' && audioCtx.resume) audioCtx.resume();
+        var t0 = audioCtx.currentTime + 0.01;
+        var vol = kind === 'soft' ? 0.35 : 0.6;
+        var tones = kind === 'soft' ? [[1320, 0, 0.1]]
           : kind === 'go' ? [[880, 0, 0.45]]
           : kind === 'end' ? [[660, 0, 0.2], [990, 0.25, 0.45]]
           : kind === 'rest' ? [[520, 0, 0.3]]
           : [[740, 0, 0.12]];
         tones.forEach(function (t) {
           var o = audioCtx.createOscillator(), g = audioCtx.createGain();
-          o.type = 'sine';
+          o.type = kind === 'soft' ? 'triangle' : 'sine';
           o.frequency.value = t[0];
           g.gain.setValueAtTime(0.0001, t0 + t[1]);
           g.gain.exponentialRampToValueAtTime(vol, t0 + t[1] + 0.01);

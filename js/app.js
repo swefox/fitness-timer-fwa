@@ -5,6 +5,7 @@
   var E = self.TimerEngine;
   var Voice = self.Voice;
   var WakeLock = self.WakeLock;
+  var APP_VERSION = 'v4';
   var STORE_KEY = 'fitness-timer.settings.v1';
   var RING_LEN = 2 * Math.PI * 90;
 
@@ -114,7 +115,7 @@
       Voice.unlock();
       Voice.speechEnabled = true;
       Voice.beepEnabled = settings.beep;
-      Voice.beep('go');
+      Voice.beep('soft', true);
       Voice.speak('第1个动作，开始。五，四，三，二，一');
       Voice.speechEnabled = settings.speech;
       renderEnvHint();
@@ -335,6 +336,7 @@
     if (!WakeLock.supported()) parts.push('不支持自动常亮，请把“自动锁定”调长');
     var standalone = window.navigator.standalone || (window.matchMedia && matchMedia('(display-mode: standalone)').matches);
     if (!standalone && /iPhone|iPad/.test(navigator.userAgent)) parts.push('用 Safari 分享 → 添加到主屏幕后可离线使用');
+    parts.push('版本 ' + APP_VERSION);
     $('env-hint').textContent = parts.join(' · ');
   }
 
@@ -390,7 +392,7 @@
     var speech = Voice.speechEnabled && Voice.supported();
     if (cue.kind === 'tick') {
       // 每秒轻滴声：正在念提示时跳过，不和语音抢
-      if (settings.tick && !Voice.isSpeaking()) Voice.beep('soft');
+      if (settings.tick && !Voice.isSpeaking()) Voice.beep('soft', true);
       return;
     }
     // 有语音时只念不响，免得滴声和语音叠在一起；关了语音才用提示音代替
@@ -527,6 +529,15 @@
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
     window.addEventListener('load', function () {
       navigator.serviceWorker.register('service-worker.js').catch(function () { /* 不支持时照常运行，只是不能离线 */ });
+    });
+    // 新版本接管后自动刷新一次，不用手动关掉重开；训练中不刷新
+    var hadController = !!navigator.serviceWorker.controller;
+    var reloaded = false;
+    navigator.serviceWorker.addEventListener('controllerchange', function () {
+      if (!hadController || reloaded) return;
+      if (workout && (workout.status === 'running' || workout.status === 'paused')) return;
+      reloaded = true;
+      location.reload();
     });
   }
 

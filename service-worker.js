@@ -1,6 +1,6 @@
-/* 离线缓存：首次打开时把全部文件存到本机，之后优先从缓存读取，不联网也能用。
+/* 离线缓存：首次打开时把全部文件存到本机。联网时取最新文件，断网时用本机缓存。
  * 改了任何文件后，把 VERSION 加 1，手机联网打开一次就会换成新版本。 */
-const VERSION = 'v3';
+const VERSION = 'v4';
 const CACHE = 'fitness-timer-' + VERSION;
 const FILES = [
   './',
@@ -31,6 +31,21 @@ self.addEventListener('activate', (event) => {
   );
 });
 
+/* 联网时优先取网上的最新文件并更新缓存，3 秒没响应或断网时用缓存，离线照常可用 */
+function fromNetwork(req) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('timeout')), 3000);
+    fetch(req, { cache: 'no-cache' }).then((res) => {
+      clearTimeout(timer);
+      if (res && res.ok && res.type === 'basic') {
+        const copy = res.clone();
+        caches.open(CACHE).then((cache) => cache.put(req, copy));
+      }
+      resolve(res);
+    }, (err) => { clearTimeout(timer); reject(err); });
+  });
+}
+
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
@@ -38,19 +53,13 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
 
   event.respondWith(
-    caches.match(req, { ignoreSearch: true }).then((hit) => {
-      if (hit) return hit;
-      return fetch(req).then((res) => {
-        if (res && res.ok && res.type === 'basic') {
-          const copy = res.clone();
-          caches.open(CACHE).then((cache) => cache.put(req, copy));
-        }
-        return res;
-      }).catch(() => {
+    fromNetwork(req).catch(() =>
+      caches.match(req, { ignoreSearch: true }).then((hit) => {
+        if (hit) return hit;
         // 离线时打开任何页面都回到首页
         if (req.mode === 'navigate') return caches.match('./index.html');
         return Response.error();
-      });
-    })
+      })
+    )
   );
 });
