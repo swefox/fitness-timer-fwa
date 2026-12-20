@@ -7,6 +7,7 @@
   var curVoice = null; // 当前语言选中的系统语音
   var audioCtx = null;
   var speakingUntil = 0; // 自己记录语音大约什么时候念完，不依赖 iOS 不太可靠的 speaking 状态
+  var speakSeq = 0;      // 每念一句加 1，旧句子被打断时它的“念完”回调不再生效
 
   function nowMs() { return (root.performance && performance.now) ? performance.now() : Date.now(); }
 
@@ -104,9 +105,14 @@
       }
     },
 
-    speak: function (text) {
+    /**
+     * 念一句。onDone 在这一句念完（或出错）时调用一次；被下一句打断则不调用。
+     * 返回 true 表示确实开始念了，false 表示没念（关了语音、不支持或出错）。
+     */
+    speak: function (text, onDone) {
       this.lastSpoken = text;
-      if (!this.speechEnabled || !synth || !text) return;
+      if (!this.speechEnabled || !synth || !text) return false;
+      var my = ++speakSeq;
       try {
         synth.cancel(); // 新提示优先，保证“开始”和倒数准时
         var u = new SpeechSynthesisUtterance(text);
@@ -116,9 +122,19 @@
         u.volume = 1;
         // 按字数估算念完的时间（英文字母念得快，按每个 75 毫秒），最多 4 秒；念完事件来了就提前结束
         speakingUntil = nowMs() + Math.min(4000, 300 + text.length * (lang === 'en' ? 75 : 200));
-        u.onend = u.onerror = function () { if (synth && !synth.pending) speakingUntil = 0; };
+        u.onend = u.onerror = function () {
+          if (my !== speakSeq) return; // 已被新的一句打断
+          if (synth && !synth.pending) speakingUntil = 0;
+          if (onDone) { var f = onDone; onDone = null; f(); }
+        };
         synth.speak(u);
-      } catch (e) { /* 忽略 */ }
+        return true;
+      } catch (e) { return false; }
+    },
+
+    /** 一句话最多念多久：念完事件没来（iOS 偶尔会这样）时，最多等这么久就接着计时 */
+    maxSpeechMs: function (text) {
+      return Math.min(8000, 1000 + String(text || '').length * (lang === 'en' ? 90 : 250));
     },
 
     /** 正在念的时候不打滴声，免得两个声音叠在一起 */
@@ -128,6 +144,7 @@
 
     stopSpeaking: function () {
       speakingUntil = 0;
+      speakSeq++;
       if (synth) { try { synth.cancel(); } catch (e) { /* 忽略 */ } }
     },
 

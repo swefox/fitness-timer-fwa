@@ -405,6 +405,7 @@
     Voice.unlock(); // 必须在点击里同步执行，iOS 才允许后面发声
 
     plan = E.buildPlan(settings);
+    cancelHold();
     workout = new E.Workout(plan);
     cues.reset();
     autoPaused = false;
@@ -429,16 +430,42 @@
     cancelAnimationFrame(rafId); rafId = null;
   }
 
+  /* ---------- 等语音念完再计时 ---------- */
+  var holdSeq = 0, holdTimer = null;
+
+  function cancelHold() {
+    holdSeq++;
+    clearTimeout(holdTimer); holdTimer = null;
+  }
+
+  /** 念动作/休息提示：先停住计时，念完（或等到最长时间）再从满格开始倒数 */
+  function speakAndHold(text, seg, st) {
+    cancelHold();
+    var my = holdSeq;
+    var release = function () {
+      if (my !== holdSeq) return;
+      cancelHold();
+      if (workout && workout.holding) {
+        workout.release(performance.now());
+        tick();
+      }
+    };
+    // 刚进入这一段就放回段开头，倒计时从满格开始；继续/跳转后重念时停在原处
+    workout.hold(performance.now(), st.elapsedInSegMs < 1000 ? seg.startMs : undefined);
+    if (!Voice.speak(text, release)) { release(); return; }
+    holdTimer = setTimeout(release, Voice.maxSpeechMs(text));
+  }
+
   function tick() {
     if (!workout) return;
     var st = workout.state(performance.now());
     var list = cues.update(st);
-    list.forEach(playCue);
+    list.forEach(function (cue) { playCue(cue, st); });
     if (st.status === 'done') finish();
     render(st);
   }
 
-  function playCue(cue) {
+  function playCue(cue, st) {
     var speech = Voice.speechEnabled && Voice.supported();
     if (cue.kind === 'tick') {
       // 每秒轻滴声：正在念提示时跳过，不和语音抢
@@ -452,13 +479,20 @@
       else if (cue.kind === 'done') Voice.beep('end');
       return;
     }
-    Voice.speak(E.cueText(cue, plan, I18n.lang()));
+    var text = E.cueText(cue, plan, I18n.lang());
+    // 动作和休息：等这句念完再开始计时
+    if (cue.kind === 'segment' && cue.segment.type !== 'prep' && st && workout.status === 'running') {
+      speakAndHold(text, cue.segment, st);
+      return;
+    }
+    Voice.speak(text);
   }
 
   function togglePause() {
     if (!workout) return;
     var now = performance.now();
     if (workout.status === 'running') {
+      cancelHold();
       workout.pause(now);
       Voice.stopSpeaking();
     } else if (workout.status === 'paused') {
@@ -476,6 +510,7 @@
   function seek(dir) {
     if (!workout || workout.status === 'done') return;
     var now = performance.now();
+    cancelHold();
     if (dir > 0) workout.skip(now); else workout.back(now);
     cues.lastIndex = -1; // 跳转后念新的一段
     if (workout.status === 'running') tick(); else render();
@@ -484,11 +519,17 @@
   function stopWorkout() {
     if (!workout) return;
     var wasRunning = workout.status === 'running';
-    if (wasRunning) workout.pause(performance.now());
+    var wasHolding = workout.holding;
+    if (wasRunning) { cancelHold(); workout.pause(performance.now()); }
     if (!window.confirm(t('confirm.stop'))) {
-      if (wasRunning) { workout.resume(performance.now()); }
+      if (wasRunning) {
+        workout.resume(performance.now());
+        // 刚才在等提示念完：重念一次，念完再计时
+        if (wasHolding) { cues.lastIndex = -1; tick(); }
+      }
       return;
     }
+    cancelHold();
     stopLoop();
     Voice.stopSpeaking();
     WakeLock.release();
@@ -498,6 +539,7 @@
   }
 
   function finish() {
+    cancelHold();
     stopLoop();
     WakeLock.release();
     var cfg = plan.config;
@@ -550,6 +592,7 @@
     if (!workout) return;
     if (document.hidden) {
       if (settings.autoPause && workout.status === 'running') {
+        cancelHold();
         workout.pause(performance.now());
         autoPaused = true;
         Voice.stopSpeaking();

@@ -77,10 +77,11 @@
     this.status = 'idle'; // idle | running | paused | done
     this.accumulated = 0; // 之前各段运行累计的毫秒
     this.runStart = 0;    // 本次运行开始的时间戳
+    this.holding = false; // 等语音念完：时间停住，但不算暂停
   }
 
   Workout.prototype.elapsed = function (now) {
-    var e = this.accumulated + (this.status === 'running' ? now - this.runStart : 0);
+    var e = this.accumulated + (this.status === 'running' && !this.holding ? now - this.runStart : 0);
     return Math.min(Math.max(e, 0), this.plan.totalMs);
   };
 
@@ -88,12 +89,31 @@
     this.status = 'running';
     this.accumulated = 0;
     this.runStart = now;
+    this.holding = false;
   };
 
   Workout.prototype.pause = function (now) {
     if (this.status !== 'running') return;
     this.accumulated = this.elapsed(now);
+    this.holding = false;
     this.status = 'paused';
+  };
+
+  /**
+   * 停住计时，等语音提示念完再走。atMs 给了就把时间放回这个位置（一般是本段开头），
+   * 这样本段的倒计时从满格开始。
+   */
+  Workout.prototype.hold = function (now, atMs) {
+    if (this.status !== 'running') return;
+    this.accumulated = typeof atMs === 'number' ? Math.min(Math.max(atMs, 0), this.plan.totalMs) : this.elapsed(now);
+    this.holding = true;
+  };
+
+  /** 语音念完，从现在起接着计时 */
+  Workout.prototype.release = function (now) {
+    if (!this.holding) return;
+    this.holding = false;
+    this.runStart = now;
   };
 
   Workout.prototype.resume = function (now) {
@@ -104,12 +124,14 @@
 
   Workout.prototype.stop = function () {
     this.status = 'idle';
+    this.holding = false;
     this.accumulated = 0;
   };
 
   Workout.prototype._seekTo = function (ms, now) {
     this.accumulated = Math.min(Math.max(ms, 0), this.plan.totalMs);
     this.runStart = now;
+    this.holding = false;
   };
 
   /** 跳到下一段 */

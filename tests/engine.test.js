@@ -99,3 +99,29 @@ assert.strictEqual(en[en.length - 1], 'Workout complete. Great job!');
 assert.ok(!en.some(s => /[\u4e00-\u9fff]/.test(s.replace('Squats',''))));
 assert.strictEqual(E.cueText({kind:'count', n:3}, p), '三');   // 不传语言仍是中文
 console.log('ALL ENGINE TESTS PASSED (EN)');
+// 等语音念完再计时：hold 期间时间不走，release 后从满格开始
+{
+  const p3 = E.buildPlan({prepSec:0, workSec:10, exerciseCount:2, restSec:5});
+  const w3 = new E.Workout(p3); w3.start(0);
+  w3.hold(150, 0);                       // 第一个动作开头停住（采样晚了 150ms，也放回开头）
+  assert.strictEqual(w3.state(150).remainingMs, 10000);
+  assert.strictEqual(w3.state(2500).remainingMs, 10000);   // 念了 2.5 秒，时间没走
+  assert.strictEqual(w3.state(2500).status, 'running');    // 不算暂停
+  w3.release(2500);
+  assert.strictEqual(w3.state(3500).remainingMs, 9000);
+  assert.strictEqual(w3.state(12500).segment.type, 'rest'); // 念完后满 10 秒才进休息
+  w3.hold(12600, 10000);
+  assert.strictEqual(w3.state(15000).remainingSec, 5);
+  w3.release(15000);
+  assert.strictEqual(w3.state(19999).segment.type, 'rest');
+  assert.strictEqual(w3.state(20000).segment.type, 'work');
+  // 停住时按暂停：暂停后不再停住，继续就接着走
+  w3.hold(20100, 15000); w3.pause(21000); assert.strictEqual(w3.holding, false);
+  w3.resume(30000); assert.strictEqual(w3.state(31000).elapsedMs, 16000);
+  // release 只在停住时生效
+  w3.release(40000); assert.strictEqual(w3.state(41000).elapsedMs, 26000 > p3.totalMs ? p3.totalMs : 26000);
+  // 跳转会解除停住
+  const w4 = new E.Workout(p3); w4.start(0); w4.hold(0, 0); w4.skip(1000);
+  assert.strictEqual(w4.holding, false); assert.strictEqual(w4.state(2000).segment.type, 'rest');
+  console.log('ALL ENGINE TESTS PASSED (HOLD)');
+}

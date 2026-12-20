@@ -1,7 +1,7 @@
 /* 离线缓存：首次打开时把全部文件存到本机。联网时取最新文件，断网时用本机缓存。
  * 改了任何文件后，把 VERSION 加 1，手机联网打开一次就会换成新版本。 */
 // 版本号由 tools/release.js 和 js/version.js 一起更新
-const VERSION = 'v6';
+const VERSION = 'v7';
 const CACHE = 'fitness-timer-' + VERSION;
 const FILES = [
   './',
